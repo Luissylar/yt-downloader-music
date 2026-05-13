@@ -8,6 +8,10 @@ from tkinter import BooleanVar, filedialog, messagebox, simpledialog
 import threading
 from pathlib import Path
 import os
+import sys
+
+# Agregar el directorio actual al path para importaciones cuando está empaquetado
+sys.path.insert(0, os.path.dirname(__file__))
 
 from config import APP_TITLE, WINDOW_WIDTH, WINDOW_HEIGHT, THEME_MODE, COLOR_THEME, DEFAULT_DOWNLOAD_FOLDER
 from downloader import MusicDownloader
