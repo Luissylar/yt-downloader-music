@@ -15,9 +15,18 @@ Una aplicación completa y moderna en Python para descargar música de YouTube M
 
 ## 🛠️ Requisitos
 
-- Python 3.8 o superior
+- Python 3.11 o superior
 - FFmpeg instalado en tu sistema
+- Deno 2.3 o superior, necesario para resolver los desafíos JavaScript de YouTube
 - Las librerías en `requirements.txt`
+
+En Windows, instala Deno con:
+
+```powershell
+winget install DenoLand.Deno
+```
+
+En macOS o Linux, consulta las [instrucciones oficiales de instalación de Deno](https://docs.deno.com/runtime/getting_started/installation/).
 
 ### Instalar FFmpeg
 
@@ -119,7 +128,15 @@ En `downloader.py`, en el método `_get_available_formats()`, agrega más diccio
 ### "yt-dlp not found"
 
 ```bash
-pip install --upgrade yt-dlp
+python -m pip install -r requirements.txt
+```
+
+### Error HTTP 403 al descargar
+
+Actualiza las dependencias con el comando anterior e instala Deno. Después, abre una terminal nueva y comprueba que está disponible:
+
+```powershell
+deno --version
 ```
 
 ### "FFmpeg not found"

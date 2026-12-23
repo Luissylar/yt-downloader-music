@@ -58,14 +58,6 @@ class MusicDownloader:
             "fragment_retries": 10,
             "socket_timeout": 30,
             "noplaylist": True,
-            "extractor_args": {
-                "youtube": {
-                    "player_client": ["android", "web", "mweb"],
-                },
-                "youtubetab": {
-                    "skip": ["webpage"],
-                },
-            },
         }
 
         if output_template:
