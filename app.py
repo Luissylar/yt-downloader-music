@@ -7,6 +7,7 @@ import customtkinter as ctk
 from tkinter import BooleanVar, filedialog, messagebox, simpledialog
 import threading
 from pathlib import Path
+from typing import Optional
 import os
 import sys
 
@@ -525,19 +526,28 @@ class YouTubeMusicDownloaderApp(ctk.CTk):
         self.start_btn.configure(state="normal")
         self._set_main_status("No se pudo obtener la información del enlace.")
 
-    def _handle_download_finished(self, success: bool):
+    def _handle_download_finished(
+        self,
+        success: bool,
+        downloaded_path: Optional[Path] = None,
+        error_message: Optional[str] = None,
+    ):
         """Finaliza la descarga en la interfaz."""
         self._safe_configure_widget(self.download_btn, state="normal")
         self._set_main_busy_state(False)
         if success:
             self.log_message("✅ Descarga completada exitosamente")
-            messagebox.showinfo("Éxito", f"La música se descargó correctamente en:\n{self.output_directory}")
+            messagebox.showinfo(
+                "Éxito",
+                f"La música se descargó correctamente en:\n{downloaded_path or self.output_directory}",
+            )
             self._set_progress("Descarga completada.", 100)
             if self.auto_duplicate_scan:
                 self.find_duplicates_in_output_directory()
         else:
-            self.log_message("❌ La descarga falló")
-            messagebox.showerror("Error", "La descarga falló")
+            error_text = error_message or "No se pudo verificar el archivo descargado."
+            self.log_message(f"❌ La descarga falló: {error_text}")
+            messagebox.showerror("Error", f"La descarga falló:\n{error_text}")
             self._set_progress("La descarga falló.", 0)
 
     def _handle_download_error(self, error_message: str):
@@ -1000,19 +1010,15 @@ class YouTubeMusicDownloaderApp(ctk.CTk):
                     self.selected_format,
                     progress_callback,
                 )
-                
-                # Esperar a que se complete
-                import time
-                max_wait = 600  # 10 minutos máximo
-                elapsed = 0
-                while self.downloader.is_downloading and elapsed < max_wait:
-                    time.sleep(1)
-                    elapsed += 1
-                
-                if success:
-                    self._safe_after(lambda: self._handle_download_finished(True))
-                else:
-                    self._safe_after(lambda: self._handle_download_finished(False))
+                downloaded_path = self.downloader.last_download_path
+                error_message = self.downloader.last_download_error
+                self._safe_after(
+                    lambda: self._handle_download_finished(
+                        success,
+                        downloaded_path,
+                        error_message,
+                    )
+                )
                     
             except Exception as e:
                 self._safe_after(lambda error=str(e): self._handle_download_error(error))

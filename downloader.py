@@ -8,7 +8,6 @@ import json
 import shutil
 from pathlib import Path
 from typing import Dict, List, Optional, Callable
-import threading
 import re
 
 from yt_dlp import YoutubeDL
@@ -22,6 +21,8 @@ class MusicDownloader:
         self.available_formats = []
         self.is_downloading = False
         self.download_progress = 0
+        self.last_download_path: Optional[Path] = None
+        self.last_download_error: Optional[str] = None
 
     def _detect_ffmpeg_location(self) -> Optional[str]:
         """Busca una instalación usable de ffmpeg/ffprobe en PATH o en WinGet."""
@@ -200,7 +201,7 @@ class MusicDownloader:
         progress_callback: Callable = None,
     ) -> bool:
         """
-        Descarga la música en un hilo separado
+        Descarga la música y confirma que el archivo final existe.
         
         Args:
             url: URL del video
@@ -208,52 +209,94 @@ class MusicDownloader:
             format_choice: Diccionario con la opción de formato
             progress_callback: Función para reportar progreso
         """
-        def _download_thread():
-            self.is_downloading = True
-            try:
-                if not format_choice:
-                    format_choice_copy = {
-                        "name": "MP3 (Calidad Automática)",
-                        "format": "bestaudio/best",
-                        "extension": "mp3",
-                        "codec": "mp3"
-                    }
-                else:
-                    format_choice_copy = format_choice
-                
-                # Asegurar que la carpeta existe
-                os.makedirs(output_path, exist_ok=True)
-                
-                output_template = os.path.join(output_path, '%(title)s.%(ext)s')
-                bitrate = format_choice_copy.get("bitrate", "192")
-                if progress_callback:
-                    progress_callback("Iniciando descarga...", 0)
+        self.is_downloading = True
+        self.last_download_path = None
+        self.last_download_error = None
+        try:
+            format_choice_copy = format_choice or {
+                "name": "MP3 (Calidad Automática)",
+                "format": "bestaudio/best",
+                "extension": "mp3",
+                "codec": "mp3",
+            }
+            destination = Path(output_path).resolve()
+            extension = format_choice_copy.get("extension", "mp3").lower()
+            os.makedirs(destination, exist_ok=True)
+            output_template = os.path.join(str(destination), "%(title)s.%(ext)s")
+            bitrate = format_choice_copy.get("bitrate", "192")
 
-                ydl_opts = self._build_ydl_options(
-                    output_template=output_template,
-                    progress_callback=progress_callback,
-                    audio_format=format_choice_copy.get("codec", "mp3"),
-                    audio_quality=bitrate,
-                )
+            for attempt in range(2):
+                completed_paths = []
 
-                with YoutubeDL(ydl_opts) as ydl:
-                    ydl.download([url])
+                def _postprocessor_hook(data: Dict):
+                    if data.get("status") != "finished":
+                        return
+                    info = data.get("info_dict") or {}
+                    filepath = info.get("filepath")
+                    if filepath:
+                        completed_paths.append(filepath)
 
-                if progress_callback:
-                    progress_callback("✓ Descarga completada", 100)
-                return True
-                    
-            except Exception as e:
-                if progress_callback:
-                    progress_callback(f"✗ Error: {str(e)}", 0)
-                return False
-            finally:
-                self.is_downloading = False
-        
-        # Ejecutar en hilo separado
-        thread = threading.Thread(target=_download_thread, daemon=True)
-        thread.start()
-        return True
+                try:
+                    if progress_callback:
+                        if attempt == 0:
+                            progress_callback("Iniciando descarga...", 0)
+                        else:
+                            progress_callback(
+                                "No se encontró el archivo descargado. Reintentando...",
+                                0,
+                            )
+
+                    ydl_opts = self._build_ydl_options(
+                        output_template=output_template,
+                        progress_callback=progress_callback,
+                        audio_format=format_choice_copy.get("codec", "mp3"),
+                        audio_quality=bitrate,
+                    )
+                    ydl_opts["postprocessor_hooks"] = [_postprocessor_hook]
+
+                    with YoutubeDL(ydl_opts) as ydl:
+                        info = ydl.extract_info(url, download=True)
+
+                    if isinstance(info, dict):
+                        filepath = info.get("filepath")
+                        if filepath:
+                            completed_paths.append(filepath)
+
+                    for filepath in reversed(completed_paths):
+                        file_path = Path(filepath)
+                        if not file_path.is_absolute():
+                            file_path = destination / file_path
+                        try:
+                            file_path = file_path.resolve()
+                            if (
+                                file_path.parent == destination
+                                and file_path.suffix.lower() == f".{extension}"
+                                and file_path.is_file()
+                                and file_path.stat().st_size > 0
+                            ):
+                                self.last_download_path = file_path
+                                if progress_callback:
+                                    progress_callback("✓ Descarga verificada", 100)
+                                return True
+                        except OSError:
+                            continue
+
+                    error_message = (
+                        f"yt-dlp terminó, pero no se encontró un archivo "
+                        f".{extension} válido en {destination}"
+                    )
+                except Exception as error:
+                    error_message = str(error)
+
+                if attempt == 1:
+                    self.last_download_error = error_message
+                    if progress_callback:
+                        progress_callback(f"✗ Error: {error_message}", 0)
+                    return False
+
+            return False
+        finally:
+            self.is_downloading = False
     
     def is_url_valid(self, url: str) -> bool:
         """Verifica si la URL es válida"""
